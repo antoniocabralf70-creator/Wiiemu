@@ -1,0 +1,56 @@
+name: liixU - Fedora Linux Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Compile Cemu core on Fedora
+    runs-on: ubuntu-latest
+    container:
+      image: fedora:latest
+
+    steps:
+      - name: Install Fedora build dependencies
+        run: |
+          dnf -y install \
+            autoconf autoconf-archive automake \
+            bluez-libs-devel clang cmake cubeb-devel \
+            freeglut-devel gcc-c++ git glm-devel gtk3-devel \
+            kernel-headers libgcrypt-devel libsecret-devel \
+            libtool libusb1-devel llvm nasm ninja-build \
+            perl-core systemd-devel wayland-protocols-devel \
+            zlib-devel zlib-static curl unzip zip pkgconf-pkg-config
+
+      - name: Checkout liixU source
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Configure Cemu
+        env:
+          VCPKG_FORCE_SYSTEM_BINARIES: "1"
+        run: |
+          cmake -S . -B build \
+            -DCMAKE_BUILD_TYPE=release \
+            -DCMAKE_C_COMPILER=/usr/bin/clang \
+            -DCMAKE_CXX_COMPILER=/usr/bin/clang++ \
+            -DCMAKE_MAKE_PROGRAM=/usr/bin/ninja \
+            -G Ninja
+
+      - name: Compile
+        run: cmake --build build --parallel 2
+
+      - name: Upload executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: liixU-fedora-linux
+          path: bin/Cemu_release
+          if-no-files-found: error
