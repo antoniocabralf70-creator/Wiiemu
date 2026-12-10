@@ -1,0 +1,83 @@
+name: liixU - Fedora Linux Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build liixU (Cemu core) on Fedora
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source and submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Check source tree
+        run: |
+          test -f CMakeLists.txt || { echo "::error::CMakeLists.txt nao esta na raiz do repositorio"; exit 1; }
+          test -f dependencies/vcpkg/bootstrap-vcpkg.sh || { echo "::error::Submodulo dependencies/vcpkg esta faltando"; exit 1; }
+
+      - name: Build inside Fedora
+        shell: bash
+        run: |
+          set -euxo pipefail
+
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/src" \
+            -w /src \
+            fedora:43 \
+            bash -euxo pipefail -c '
+              dnf install -y \
+                autoconf autoconf-archive automake bluez-libs-devel clang cmake \
+                cubeb-devel curl diffutils file findutils freeglut-devel gcc gcc-c++ \
+                git glm-devel gtk3-devel kernel-headers libgcrypt-devel \
+                libsecret-devel libtool libusb1-devel llvm make nasm ninja-build \
+                patch perl-core pkgconf-pkg-config pulseaudio-libs-devel \
+                systemd-devel tar unzip wayland-devel wayland-protocols-devel \
+                which zip zlib-devel zlib-static
+
+              # o repositorio pertence a outro usuario dentro do container
+              git config --global --add safe.directory "*"
+
+              export VCPKG_FORCE_SYSTEM_BINARIES=1
+              # CMake 4 recusa bibliotecas antigas sem isto
+              export CMAKE_POLICY_VERSION_MINIMUM=3.5
+              export VCPKG_KEEP_ENV_VARS=CMAKE_POLICY_VERSION_MINIMUM
+
+              cmake -S . -B build \
+                -DCMAKE_BUILD_TYPE=release \
+                -DCMAKE_C_COMPILER=/usr/bin/clang \
+                -DCMAKE_CXX_COMPILER=/usr/bin/clang++ \
+                -G Ninja
+
+              cmake --build build --parallel "$(nproc)"
+
+              ls -lh bin/
+            '
+
+      - name: Upload compiled executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: liixU-fedora-linux
+          path: bin/
+          if-no-files-found: error
+
+      - name: Upload error logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: liixU-logs
+          path: |
+            build/**/*.log
+            dependencies/vcpkg/buildtrees/**/*.log
+          if-no-files-found: ignore
