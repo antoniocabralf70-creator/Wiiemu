@@ -22,6 +22,15 @@ jobs:
           submodules: recursive
           fetch-depth: 0
 
+      # se o repositorio nao tiver o codigo, baixa o Cemu oficial
+      - name: Download official Cemu source
+        if: hashFiles('CMakeLists.txt') == ''
+        uses: actions/checkout@v4
+        with:
+          repository: cemu-project/Cemu
+          submodules: recursive
+          fetch-depth: 0
+
       - name: Build inside Fedora
         shell: bash
         run: |
@@ -30,35 +39,24 @@ jobs:
           docker run --rm \
             -v "$GITHUB_WORKSPACE:/src" \
             -w /src \
-            fedora:latest \
+            fedora:43 \
             bash -euxo pipefail -c '
               dnf install -y \
-                autoconf \
-                autoconf-archive \
-                automake \
-                bluez-libs-devel \
-                clang \
-                cmake \
-                cubeb-devel \
-                freeglut-devel \
-                git \
-                glm-devel \
-                gtk3-devel \
-                kernel-headers \
-                libgcrypt-devel \
-                libsecret-devel \
-                libtool \
-                libusb1-devel \
-                llvm \
-                nasm \
-                ninja-build \
-                perl-core \
-                systemd-devel \
-                wayland-protocols-devel \
-                zlib-devel \
-                zlib-static
+                autoconf autoconf-archive automake bluez-libs-devel clang cmake \
+                cubeb-devel curl diffutils file findutils freeglut-devel gcc gcc-c++ \
+                git glm-devel gtk3-devel kernel-headers libgcrypt-devel \
+                libsecret-devel libtool libusb1-devel llvm make nasm ninja-build \
+                patch perl-core pkgconf-pkg-config pulseaudio-libs-devel \
+                systemd-devel tar unzip wayland-devel wayland-protocols-devel \
+                which zip zlib-devel zlib-static librsvg2-devel
+
+              # o repositorio pertence a outro usuario dentro do container
+              git config --global --add safe.directory "*"
 
               export VCPKG_FORCE_SYSTEM_BINARIES=1
+              # CMake 4 recusa bibliotecas antigas sem isto
+              export CMAKE_POLICY_VERSION_MINIMUM=3.5
+              export VCPKG_KEEP_ENV_VARS=CMAKE_POLICY_VERSION_MINIMUM
 
               cmake -S . -B build \
                 -DCMAKE_BUILD_TYPE=release \
@@ -66,15 +64,50 @@ jobs:
                 -DCMAKE_CXX_COMPILER=/usr/bin/clang++ \
                 -G Ninja
 
-              cmake --build build --parallel 2
+              cmake --build build --parallel "$(nproc)"
 
-              echo "=== Arquivos gerados em bin/ ==="
-              find bin -maxdepth 2 -type f -executable -print || true
+              # ---------- AppImage ----------
+              mkdir -p AppDir/usr/bin AppDir/usr/share/Cemu
+              cp bin/Cemu_release AppDir/usr/bin/Cemu
+              cp -r bin/gameProfiles bin/resources AppDir/usr/share/Cemu/
+              cp src/resource/logo_icon.png info.cemu.Cemu.png
+              printf "%s\n" "[Desktop Entry]" "Type=Application" "Name=liixU" \
+                "Exec=Cemu" "Icon=info.cemu.Cemu" "Categories=Game;Emulator;" \
+                > info.cemu.Cemu.desktop
+
+              curl -fsSLO https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+              curl -fsSLO https://raw.githubusercontent.com/linuxdeploy/linuxdeploy-plugin-gtk/master/linuxdeploy-plugin-gtk.sh
+              chmod +x linuxdeploy-x86_64.AppImage linuxdeploy-plugin-gtk.sh
+
+              export APPIMAGE_EXTRACT_AND_RUN=1  # Docker nao tem FUSE
+              export NO_STRIP=1                  # o strip antigo falha no Fedora
+              export DEPLOY_GTK_VERSION=3
+              export OUTPUT=liixU-x86_64.AppImage
+              export LDAI_OUTPUT=liixU-x86_64.AppImage
+
+              ./linuxdeploy-x86_64.AppImage --appdir AppDir \
+                -d info.cemu.Cemu.desktop \
+                -i info.cemu.Cemu.png \
+                -e AppDir/usr/bin/Cemu \
+                --plugin gtk \
+                --output appimage
+
+              ls -lh liixU-x86_64.AppImage
             '
 
-      - name: Upload compiled executable
+      - name: Upload AppImage
         uses: actions/upload-artifact@v4
         with:
-          name: liixU-fedora-linux
-          path: bin/Cemu_release
-          if-no-files-found: warn
+          name: liixU-AppImage
+          path: liixU-x86_64.AppImage
+          if-no-files-found: error
+
+      - name: Upload error logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: liixU-logs
+          path: |
+            build/**/*.log
+            dependencies/vcpkg/buildtrees/**/*.log
+          if-no-files-found: ignore
