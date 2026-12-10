@@ -1,0 +1,80 @@
+name: liixU - Fedora Linux Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build liixU (Cemu core) on Fedora
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source and submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Build inside Fedora
+        shell: bash
+        run: |
+          set -euxo pipefail
+
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/src" \
+            -w /src \
+            fedora:latest \
+            bash -euxo pipefail -c '
+              dnf install -y \
+                autoconf \
+                autoconf-archive \
+                automake \
+                bluez-libs-devel \
+                clang \
+                cmake \
+                cubeb-devel \
+                freeglut-devel \
+                git \
+                glm-devel \
+                gtk3-devel \
+                kernel-headers \
+                libgcrypt-devel \
+                libsecret-devel \
+                libtool \
+                libusb1-devel \
+                llvm \
+                nasm \
+                ninja-build \
+                perl-core \
+                systemd-devel \
+                wayland-protocols-devel \
+                zlib-devel \
+                zlib-static
+
+              export VCPKG_FORCE_SYSTEM_BINARIES=1
+
+              cmake -S . -B build \
+                -DCMAKE_BUILD_TYPE=release \
+                -DCMAKE_C_COMPILER=/usr/bin/clang \
+                -DCMAKE_CXX_COMPILER=/usr/bin/clang++ \
+                -G Ninja
+
+              cmake --build build --parallel 2
+
+              echo "=== Arquivos gerados em bin/ ==="
+              find bin -maxdepth 2 -type f -executable -print || true
+            '
+
+      - name: Upload compiled executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: liixU-fedora-linux
+          path: bin/Cemu_release
+          if-no-files-found: warn
