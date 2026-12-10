@@ -12,11 +12,13 @@ jobs:
     container:
       image: fedora:41
     steps:
-      - name: Instalar dependencias de build no Fedora
+      - name: Instalar dependencias completas de build e vcpkg no Fedora
         run: >
-          dnf install -y git cmake ninja-build clang llvm nasm
-          libgcrypt-devel libsecret-devel systemd-devel
-          wayland-protocols-devel glm-devel zlib-devel zip
+          dnf install -y git cmake ninja-build gcc gcc-c++ clang llvm nasm
+          perl perl-IPC-Cmd perl-FindBin perl-File-Compare perl-File-Copy
+          autoconf automake libtool pkgconf-pkg-config patch tar gzip unzip zip
+          curl which make libgcrypt-devel libsecret-devel systemd-devel
+          wayland-protocols-devel glm-devel zlib-devel mesa-libGL-devel
 
       - name: Baixar codigo do liixU e submodulos
         uses: actions/checkout@v4
@@ -35,8 +37,6 @@ jobs:
           mkdir -p dist/liixU/saves/Cemu
           cp build-core/*libretro*.so dist/liixU/cores/cemu_libretro.so
 
-      # --- A etapa de compilacao da interface entra aqui ---
-
       - name: Compactar build do liixU
         run: |
           cd dist
@@ -47,3 +47,10 @@ jobs:
         with:
           name: liixU-fedora-build
           path: dist/liixU-fedora-x86_64.zip
+
+      - name: Salvar logs em caso de erro
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: liixU-logs-erro
+          path: build-core/vcpkg-manifest-install.log
